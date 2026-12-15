@@ -19,7 +19,7 @@ import { uniqSourcesBy } from './utils/uniqSourcesBy';
 class AutoCompleteSearchWidget extends Widget {
   id = 'default';
   refresh(changedTiddlers: IChangedTiddlers) {
-    if (this.searchMode) {
+    if (this.hasSourceFilters) {
       const changedAttributes = this.computeAttributes();
       if (Object.keys(changedAttributes).length > 0 || Object.hasOwn(changedTiddlers, '$:/language')) {
         const focused = this.domNodes[0]?.contains(document.activeElement);
@@ -62,10 +62,12 @@ class AutoCompleteSearchWidget extends Widget {
   panelBelowInput = true;
   /** By default we use @seznam/visibility-observer to destroy on unseen */
   destroyWhenNotVis = false;
-  searchMode = false;
+  get hasSourceFilters() {
+    return this.hasParseTreeNodeAttribute('candidateFilter') || this.hasParseTreeNodeAttribute('actionFilter');
+  }
 
   removeChildDomNodes() {
-    if (this.searchMode) {
+    if (this.hasSourceFilters) {
       this.autoCompleteInstance?.destroy();
       window.removeEventListener('resize', this.fixPanelPosition);
     }
@@ -77,10 +79,10 @@ class AutoCompleteSearchWidget extends Widget {
     this.computeAttributes();
     this.execute();
     this.id = this.getAttribute('id', 'default');
-    this.searchMode = this.getAttribute('mode', 'palette') === 'search';
+    const hasSourceFilters = this.hasSourceFilters;
     // params are get from `$:/plugins/linonetwo/autocomplete/DefaultCommandPalette` using transclusion from `$:/temp/auto-complete-search/default/opened`
-    const initialPrefix = this.searchMode ? this.autoCompleteState?.state.query ?? this.getAttribute('prefix', '') : this.getAttribute('prefix', '');
-    this.cycleHistoryMode = this.getAttribute('cycleHistoryMode', 'no') === 'yes';
+    const initialPrefix = (hasSourceFilters ? this.autoCompleteState?.state.query : undefined) ?? this.getAttribute('prefix', '');
+    this.cycleHistoryMode = !hasSourceFilters && this.getAttribute('cycleHistoryMode', 'no') === 'yes';
     this.autoFocus = this.getAttribute('autoFocus', 'yes') === 'yes';
     this.panelBelowInput = this.getAttribute('panelBelowInput', 'yes') === 'yes';
     this.destroyWhenNotVis = this.getAttribute('destroyWhenNotVis', 'no') === 'yes';
@@ -98,7 +100,6 @@ class AutoCompleteSearchWidget extends Widget {
     const updateState = (nextState: OnStateChangeProps<ITiddlerFields>) => {
       this.autoCompleteState = nextState;
     };
-    const searchMode = this.searchMode;
     this.autoCompleteInstance = autocomplete<ITiddlerFields>({
       id: this.id,
       container: containerElement,
@@ -113,7 +114,7 @@ class AutoCompleteSearchWidget extends Widget {
       defaultActiveItemId: 0,
       onStateChange(nextState) {
         updateState(nextState);
-        if (searchMode) return;
+        if (hasSourceFilters) return;
 
         // Automatically compute and update phase based on query and context
         const context = nextState.state.context as IContext;
@@ -136,10 +137,9 @@ class AutoCompleteSearchWidget extends Widget {
         navigateNewTab: this.onCtrlEnter.bind(this) satisfies AutocompleteNavigator<ITiddlerFields>['navigateNewTab'],
         navigateNewWindow: this.onShiftEnter.bind(this) satisfies AutocompleteNavigator<ITiddlerFields>['navigateNewWindow'],
       },
-      plugins: this.searchMode ? [] : getSubPlugins(this.id),
-      ...(this.searchMode ? { getSources: createScopedSources(this) } : {}),
+      ...(hasSourceFilters ? { getSources: createScopedSources(this) } : { plugins: getSubPlugins(this.id) }),
       reshape({ sourcesBySourceId }) {
-        if (searchMode) return Object.values(sourcesBySourceId);
+        if (hasSourceFilters) return Object.values(sourcesBySourceId);
         const {
           'title': titleSource,
           'story-history': storyHistorySource,

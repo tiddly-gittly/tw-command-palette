@@ -20,7 +20,7 @@ test.beforeEach(async ({ page }) => {
     $tw.wiki.addTiddler({
       title: 'Scoped search fixture',
       text:
-        '<$let scopeTag="Scoped A"><$auto-complete-search id="scoped-a" mode="search" candidateFilter="[tag<scopeTag>]" actionFilter="[[$:/Scoped action]]" placeholder="Scoped input" autoFocus="no" openOnFocus="yes" detachedMediaQuery="none" limit="1" /></$let>',
+        '<$let scopeTag="Scoped A"><$auto-complete-search id="scoped-a" candidateFilter="[tag<scopeTag>]" actionFilter="[[$:/Scoped action]]" placeholder="Scoped input" autoFocus="no" openOnFocus="yes" detachedMediaQuery="none" limit="1" /></$let>',
     });
     $tw.wiki.addTiddler({ title: '$:/StoryList', list: ['Scoped search fixture'] });
   });
@@ -58,6 +58,31 @@ test('supports keyboard actions and updates candidate content while open', async
   await expect(page.locator('.tw-autocomplete-result')).toHaveText('Live entry');
 });
 
+test('an action filter alone offers only actions, even when a title matches', async ({ page }) => {
+  await page.evaluate(() => {
+    $tw.wiki.setText('Scoped search fixture', 'text', undefined, '<$auto-complete-search actionFilter="[[$:/Scoped action]]" placeholder="Actions" />');
+  });
+  await page.getByPlaceholder('Actions').fill('Scoped external');
+  await expect(page.getByRole('option')).toHaveText(['Create Scoped external']);
+});
+
+test('an empty candidate filter stays empty until its value changes', async ({ page }) => {
+  await page.evaluate(() => {
+    $tw.wiki.setText('Scoped search fixture', 'text', undefined, '<$auto-complete-search candidateFilter={{$:/Scoped filter}} placeholder="Candidates" />');
+  });
+  const input = page.getByPlaceholder('Candidates');
+  await input.fill('Scoped external');
+  await page.evaluate(() => {
+    $tw.wiki.setText('$:/Scoped filter', 'text', undefined, '[tag[Scoped B]]');
+  });
+  await expect(page.getByRole('option')).toHaveText(['Scoped external']);
+  await page.evaluate(() => {
+    $tw.wiki.setText('$:/Scoped filter', 'text', undefined, '');
+  });
+  await expect(page.getByRole('option')).toHaveCount(0);
+  await expect(input).toHaveValue('Scoped external');
+});
+
 test('refreshes a translated placeholder and preserves the query', async ({ page }) => {
   await page.evaluate(() => {
     $tw.wiki.addTiddler({ title: '$:/Scoped placeholder', text: 'Search entries' });
@@ -65,7 +90,7 @@ test('refreshes a translated placeholder and preserves the query', async ({ page
       'Scoped search fixture',
       'text',
       undefined,
-      '<$auto-complete-search id="scoped-a" mode="search" candidateFilter="[tag[Scoped A]]" placeholder={{$:/Scoped placeholder}} autoFocus="no" openOnFocus="yes" detachedMediaQuery="none" />',
+      '<$auto-complete-search id="scoped-a" candidateFilter="[tag[Scoped A]]" placeholder={{$:/Scoped placeholder}} autoFocus="no" openOnFocus="yes" detachedMediaQuery="none" />',
     );
   });
   const input = page.locator('.tw-auto-complete-container input');
@@ -105,7 +130,7 @@ test('keeps multiple search instances independent', async ({ page }) => {
       'Scoped search fixture',
       'text',
       undefined,
-      '<$let scopeTag="Scoped A"><$auto-complete-search id="scoped-a" mode="search" candidateFilter="[tag<scopeTag>]" actionFilter="[[$:/Scoped action]]" placeholder="First" autoFocus="no" openOnFocus="yes" detachedMediaQuery="none" /></$let>\n\n<$let scopeTag="Scoped B"><$auto-complete-search id="scoped-b" mode="search" candidateFilter="[tag<scopeTag>]" actionFilter="[[$:/Scoped action]]" placeholder="Second" autoFocus="no" openOnFocus="yes" detachedMediaQuery="none" /></$let>',
+      '<$let scopeTag="Scoped A"><$auto-complete-search id="scoped-a" candidateFilter="[tag<scopeTag>]" actionFilter="[[$:/Scoped action]]" placeholder="First" autoFocus="no" openOnFocus="yes" detachedMediaQuery="none" /></$let>\n\n<$let scopeTag="Scoped B"><$auto-complete-search id="scoped-b" candidateFilter="[tag<scopeTag>]" actionFilter="[[$:/Scoped action]]" placeholder="Second" autoFocus="no" openOnFocus="yes" detachedMediaQuery="none" /></$let>',
     );
   });
   await page.getByPlaceholder('First').fill('literal');

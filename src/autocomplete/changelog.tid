@@ -4,7 +4,7 @@ title: $:/plugins/linonetwo/autocomplete/changelog
 
 !! Version 0.9.7
 
-* Added: declarative `mode="search"` with per-instance candidate and action filters, literal queries, independent debounce and bounded results.
+* Added: `candidateFilter` and `actionFilter` to choose which tiddlers and actions appear in each autocomplete list.
 * Added: placeholder, focus-opening and inline/mobile presentation attributes, with live attribute and language refresh.
 * Changed: reuse action-string execution and prompted variables in scoped search; preserve the default command palette's sources and prefix routing.
 
