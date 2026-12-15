@@ -42,4 +42,16 @@ describe('scoped WikiText search', function() {
     widget.attributes.candidateFilter = '[tag[Scope unit]] [[Scope outside]]';
     expect(search(widget, 'ordinary').map(function(item) { return item.title; })).toEqual([titles[0]]);
   });
+
+  it('keeps empty and missing candidate lists empty', function() {
+    widget.attributes.candidateFilter = '';
+    expect(search(widget, 'ordinary')).toEqual([]);
+    widget.attributes.candidateFilter = '[[Missing scope entry]]';
+    expect(search(widget, 'Missing scope entry')).toEqual([]);
+  });
+
+  it('exposes the selection to the candidate filter', function() {
+    widget.attributes.candidateFilter = '[tag<selectedText>]';
+    expect(search(widget, 'ordinary', 'Scope unit').map(function(item) { return item.title; })).toEqual([titles[0]]);
+  });
 });

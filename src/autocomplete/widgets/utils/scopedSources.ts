@@ -2,21 +2,28 @@ import type { GetSourcesParams } from '@algolia/autocomplete-core';
 import type { AutocompleteSource } from '@algolia/autocomplete-js';
 import type { ITiddlerFields } from 'tiddlywiki';
 import { plugin as promptPlugin } from '../build-in-sub-plugins/action-variable-prompt';
-import { contextActions, contextReducer, IAutocompleteWidget, IContext } from './context';
+import type { IAutocompleteWidget, IContext } from './context';
 import { debounceDuration, debouncePromise } from './debounce';
 import { executeAction } from './executeAction';
 
-export function searchScopedEntries(widget: IAutocompleteWidget, query: string): ITiddlerFields[] {
+export function searchScopedEntries(widget: IAutocompleteWidget, query: string, selectedText = ''): ITiddlerFields[] {
   if (query.trim() === '') return [];
-  const queryWidget = widget.makeFakeWidgetWithVariables({ commandpaletteinput: query.trim() });
-  const candidates = widget.getAttribute('candidateFilter', '[all[tiddlers]!is[system]]');
-  const limit = widget.getAttribute('limit', '30');
-  const filter = `${candidates} :filter[search:title,caption,alias,text<commandpaletteinput>] +[sort[]limit[${limit}]]`;
-  return widget.wiki.filterTiddlers(filter, queryWidget).map(title => widget.wiki.getTiddler(title)!.fields);
+  const queryWidget = widget.makeFakeWidgetWithVariables({
+    commandpaletteinput: query,
+    selectedText,
+    searchQuery: query.trim(),
+    searchLimit: widget.getAttribute('limit', '30'),
+  });
+  const candidates = widget.wiki.filterTiddlers(widget.getAttribute('candidateFilter', '[all[tiddlers]!is[system]]'), queryWidget);
+  return widget.wiki.filterTiddlers(
+    '[!is[missing]search:title,caption,alias,text<searchQuery>sort[]limit<searchLimit>]',
+    queryWidget,
+    widget.wiki.makeTiddlerIterator(candidates),
+  ).map(title => widget.wiki.getTiddler(title)!.fields);
 }
 
 export function createScopedSources(widget: IAutocompleteWidget) {
-  const search = debouncePromise((query: string) => searchScopedEntries(widget, query), debounceDuration);
+  const search = debouncePromise((query: string, selectedText: string) => searchScopedEntries(widget, query, selectedText), debounceDuration);
   return async (parameters: GetSourcesParams<ITiddlerFields>): Promise<Array<AutocompleteSource<ITiddlerFields>>> => {
     const context = parameters.state.context as IContext;
     if (context.actionVariablePrompt) return await promptPlugin.getSources(parameters);
@@ -32,6 +39,7 @@ export function createScopedSources(widget: IAutocompleteWidget) {
         sourceId: 'scoped-actions',
         getItems: () =>
           widget.wiki.filterTiddlers(widget.getAttribute('actionFilter', ''), queryWidget)
+            .filter(title => widget.wiki.getTiddler(title))
             .map(title => widget.wiki.getTiddler(title)!.fields)
             .filter(item => !item.condition || widget.wiki.filterTiddlers(item.condition as string, queryWidget).length > 0),
         getItemUrl: ({ item }) => item.title,
@@ -51,20 +59,13 @@ export function createScopedSources(widget: IAutocompleteWidget) {
       },
       {
         sourceId: 'scoped-results',
-        getItems: ({ query }) => query.trim() === '' ? [] : search(query),
+        getItems: ({ query }) => query.trim() === '' ? [] : search(query, variables.selectedText),
         getItemUrl: ({ item }) => item.title,
-        onSelect: () => {
-          widget.commandHandled = false;
+        onSelect: ({ item, event, state }) => {
+          if ((event as Event).type === 'click') parameters.navigator.navigate({ item, itemUrl: item.title, state });
         },
         templates: {
-          item: ({ item, createElement, state }) =>
-            createElement('div', {
-              className: 'tw-autocomplete-result',
-              onclick: () => {
-                widget.commandHandled = false;
-                parameters.navigator.navigate({ item, itemUrl: item.title, state: { ...state, context: contextReducer(contextActions.clearTransient()) } });
-              },
-            }, item.title),
+          item: ({ item, createElement }) => createElement('div', { className: 'tw-autocomplete-result' }, item.title),
         },
       },
     ];
