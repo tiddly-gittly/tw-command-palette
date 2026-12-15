@@ -13,11 +13,22 @@ import { getActiveElement } from './utils/getFocused';
 import { getSubPlugins } from './utils/getSubPlugins';
 import { handleDarkMode } from './utils/handleDarkMode';
 import { computePhase } from './utils/phaseRouter';
+import { createScopedSources } from './utils/scopedSources';
 import { uniqSourcesBy } from './utils/uniqSourcesBy';
 
 class AutoCompleteSearchWidget extends Widget {
   id = 'default';
-  refresh(_changedTiddlers: IChangedTiddlers) {
+  refresh(changedTiddlers: IChangedTiddlers) {
+    if (this.hasSourceFilters) {
+      const changedAttributes = this.computeAttributes();
+      if (Object.keys(changedAttributes).length > 0 || Object.hasOwn(changedTiddlers, '$:/language')) {
+        const focused = this.domNodes[0]?.contains(document.activeElement);
+        this.refreshSelf();
+        if (focused) (this.domNodes[0] as HTMLElement).querySelector('input')!.focus();
+        return true;
+      }
+      if (this.autoCompleteState?.state.isOpen) void this.autoCompleteInstance!.refresh();
+    }
     return false;
   }
 
@@ -51,15 +62,27 @@ class AutoCompleteSearchWidget extends Widget {
   panelBelowInput = true;
   /** By default we use @seznam/visibility-observer to destroy on unseen */
   destroyWhenNotVis = false;
+  get hasSourceFilters() {
+    return this.hasParseTreeNodeAttribute('candidateFilter') || this.hasParseTreeNodeAttribute('actionFilter');
+  }
+
+  removeChildDomNodes() {
+    if (this.hasSourceFilters) {
+      this.autoCompleteInstance?.destroy();
+      window.removeEventListener('resize', this.fixPanelPosition);
+    }
+    super.removeChildDomNodes();
+  }
 
   render(parent: Element, nextSibling: Element) {
     this.parentDomNode = parent;
     this.computeAttributes();
     this.execute();
     this.id = this.getAttribute('id', 'default');
+    const hasSourceFilters = this.hasSourceFilters;
     // params are get from `$:/plugins/linonetwo/autocomplete/DefaultCommandPalette` using transclusion from `$:/temp/auto-complete-search/default/opened`
-    const initialPrefix = this.getAttribute('prefix', '');
-    this.cycleHistoryMode = this.getAttribute('cycleHistoryMode', 'no') === 'yes';
+    const initialPrefix = (hasSourceFilters ? this.autoCompleteState?.state.query : undefined) ?? this.getAttribute('prefix', '');
+    this.cycleHistoryMode = !hasSourceFilters && this.getAttribute('cycleHistoryMode', 'no') === 'yes';
     this.autoFocus = this.getAttribute('autoFocus', 'yes') === 'yes';
     this.panelBelowInput = this.getAttribute('panelBelowInput', 'yes') === 'yes';
     this.destroyWhenNotVis = this.getAttribute('destroyWhenNotVis', 'no') === 'yes';
@@ -83,13 +106,15 @@ class AutoCompleteSearchWidget extends Widget {
       classNames: {
         panel: `tw-commandpalette-panel-${this.id}`,
       },
-      placeholder: 'Search for tiddlers',
+      placeholder: this.getAttribute('placeholder', 'Search for tiddlers'),
+      ...(this.hasAttribute('detachedMediaQuery') ? { detachedMediaQuery: this.getAttribute('detachedMediaQuery') } : {}),
       initialState: {
         query: initialPrefix,
       },
       defaultActiveItemId: 0,
       onStateChange(nextState) {
         updateState(nextState);
+        if (hasSourceFilters) return;
 
         // Automatically compute and update phase based on query and context
         const context = nextState.state.context as IContext;
@@ -105,15 +130,16 @@ class AutoCompleteSearchWidget extends Widget {
         }
       },
       autoFocus: this.autoFocus,
-      openOnFocus: this.autoFocus,
+      openOnFocus: this.getAttribute('openOnFocus', this.autoFocus ? 'yes' : 'no') === 'yes',
       ignoreCompositionEvents: true,
       navigator: {
         navigate: this.onEnter.bind(this) satisfies AutocompleteNavigator<ITiddlerFields>['navigate'],
         navigateNewTab: this.onCtrlEnter.bind(this) satisfies AutocompleteNavigator<ITiddlerFields>['navigateNewTab'],
         navigateNewWindow: this.onShiftEnter.bind(this) satisfies AutocompleteNavigator<ITiddlerFields>['navigateNewWindow'],
       },
-      plugins: getSubPlugins(this.id),
+      ...(hasSourceFilters ? { getSources: createScopedSources(this) } : { plugins: getSubPlugins(this.id) }),
       reshape({ sourcesBySourceId }) {
+        if (hasSourceFilters) return Object.values(sourcesBySourceId);
         const {
           'title': titleSource,
           'story-history': storyHistorySource,
@@ -357,9 +383,9 @@ class AutoCompleteSearchWidget extends Widget {
 
   destroy() {
     this.setCloseState();
-    const containerElement = this.parentDomNode?.querySelector('.tw-auto-complete-container');
+    const containerElement = this.domNodes[0];
     this.autoCompleteInstance?.destroy();
-    containerElement?.remove();
+    containerElement.remove();
     this.parentDomNode = undefined;
     this.autoCompleteInstance = undefined;
     /* eslint-disable @typescript-eslint/unbound-method */
